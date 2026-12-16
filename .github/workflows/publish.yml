@@ -1,0 +1,54 @@
+name: Publish ResearchKit
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: researchkit-publication
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.repository == 'kristianalbertyn-svg/ectolink-researchkit' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Retrieve exact reviewed distributions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          test "$(gh api repos/$GITHUB_REPOSITORY/commits/v0.1.0rc1 --jq .sha)" = "2de88e12eb31cc67b67cee084b35606fede0d1c7"
+          gh release download v0.1.0rc1 --repo "$GITHUB_REPOSITORY" --dir dist --pattern 'ectolink_researchkit-0.1.0rc1*'
+          cd dist
+          echo '99fbd333992e1f7752249a75cef63b0baf2c86438748334bdb4b8579f2021107  ectolink_researchkit-0.1.0rc1-py3-none-any.whl' | sha256sum -c
+          echo 'b1d34ab4f13a3fb14613b5bb1ef2b194054ad2eff4f33bf662d4f3ecf4775558  ectolink_researchkit-0.1.0rc1.tar.gz' | sha256sum -c
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: validate
+    if: github.repository == 'kristianalbertyn-svg/ectolink-researchkit' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: distributions
+          path: dist/
+      - name: Verify publication bytes
+        run: |
+          set -euo pipefail
+          cd dist
+          echo '99fbd333992e1f7752249a75cef63b0baf2c86438748334bdb4b8579f2021107  ectolink_researchkit-0.1.0rc1-py3-none-any.whl' | sha256sum -c
+          echo 'b1d34ab4f13a3fb14613b5bb1ef2b194054ad2eff4f33bf662d4f3ecf4775558  ectolink_researchkit-0.1.0rc1.tar.gz' | sha256sum -c
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 2
+      - uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
