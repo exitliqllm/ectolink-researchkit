@@ -1,0 +1,6 @@
+ectolink-dataguard==0.1.0rc2 --hash=sha256:9814f7c588bad9a2bc2d16a9757c1f74b090c0d85edfeab325af37f880cbcbd8
+ectolink-datarecon==0.1.0rc1 --hash=sha256:151d2d0bcc61959680e5843fdbec2bbf75ded1790e125f64fdab07ec2ecc2bb8
+ectolink-releaselineage==0.1.0rc2 --hash=sha256:0138b3f52f1723e59294eb5e16db3f611f86e6dd4bee345276a35d1e8629f975
+ectolink-researchrunner==0.1.0rc2 --hash=sha256:8e5364e9434ff3f33ce5bfd00a8cb1c0e83ec00791e840597d17c3c034b27a9f
+ectolink-schemascout==0.1.0rc1 --hash=sha256:75d9898117144495a2519a074680d137544da1c07c57156c23ed301295001f8a
+ectolink-sqliteguard==0.1.0rc1 --hash=sha256:d948f152f81b863c9903dd0d536e1ac0d6e596e384cf04766f73121e97fb67fe

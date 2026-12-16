@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools==82.0.1"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "ectolink-researchkit"
+version = "0.1.0rc1"
+description = "Unified local research-data assurance CLI and bounded CSV comparisons"
+requires-python = ">=3.13,<3.14"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = [
+  "ectolink-dataguard==0.1.0rc2",
+  "ectolink-datarecon==0.1.0rc1",
+  "ectolink-schemascout==0.1.0rc1",
+  "ectolink-releaselineage==0.1.0rc2",
+  "ectolink-sqliteguard==0.1.0rc1",
+  "ectolink-researchrunner==0.1.0rc2",
+]
+[project.scripts]
+researchkit = "ectolink_researchkit.__main__:main"
+[tool.setuptools.packages.find]
+where = ["src"]

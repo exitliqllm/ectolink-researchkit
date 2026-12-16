@@ -1,0 +1,2 @@
+include CONTRIBUTING.md SECURITY.md dependencies.txt
+recursive-include tests *.py

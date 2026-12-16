@@ -1,0 +1,103 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+def cli(*args):
+    return subprocess.run([sys.executable, '-I', '-m', 'ectolink_researchkit', *map(str,args)], capture_output=True, text=True, encoding='utf-8', timeout=30)
+
+
+class ResearchKitTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.a = Path(self.tmp.name) / 'source.csv'
+        self.b = Path(self.tmp.name) / 'target.csv'
+        self.a.write_bytes(b'region,period,amount\nN,001,12\nN,1,8\n')
+        self.b.write_bytes(self.a.read_bytes())
+
+    def compare(self, *args, code=0):
+        p = cli('compare', self.a, self.b, '--key', 'region', '--metric', 'amount', *args)
+        self.assertEqual(p.returncode, code, p.stderr + p.stdout)
+        return json.loads(p.stdout)
+
+    def test_doctor(self):
+        p = cli('doctor')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        r = json.loads(p.stdout)
+        self.assertEqual(r['status'], 'READY')
+        self.assertEqual(len(r['packages']), 6)
+        self.assertEqual(r['packages']['ectolink-researchrunner']['installed'], '0.1.0rc2')
+
+    def test_six_routes(self):
+        for name in ('dataguard','datarecon','schemascout','releaselineage','sqliteguard','researchrunner'):
+            with self.subTest(name=name):
+                p = cli(name, '--help')
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertIn('usage:', p.stdout.lower())
+
+    def test_identical_bytes(self):
+        r = self.compare()
+        self.assertEqual(r['status'], 'CHECKS_MATCH')
+        self.assertTrue(r['bytes_equal'])
+        self.assertEqual(r['reconciliation']['status'], 'PASS')
+        self.assertFalse(r['schema']['changed'])
+        self.assertEqual(r['source']['structure']['rows'], 2)
+
+    def test_aggregate_match_does_not_hide_byte_difference(self):
+        self.b.write_bytes(b'region,period,amount\nN,001,10\nN,1,10\n')
+        r = self.compare(code=1)
+        self.assertFalse(r['bytes_equal'])
+        self.assertEqual(r['status'], 'DIFFERENCES')
+        self.assertEqual(r['reconciliation']['status'], 'PASS')
+        self.assertFalse(r['schema']['changed'])
+
+    def test_composite_keys(self):
+        self.b.write_bytes(b'region,period,amount\nN,001,10\nN,1,10\n')
+        r = self.compare('--key','period',code=1)
+        self.assertEqual(r['reconciliation']['difference_count'], 2)
+        self.assertEqual([d['key'] for d in r['reconciliation']['differences']], [['N','001'],['N','1']])
+
+    def test_schema_drift(self):
+        self.b.write_bytes(b'region,period,amount,unit\nN,001,12,x\nN,1,8,x\n')
+        r = self.compare(code=1)
+        self.assertTrue(r['schema']['changed'])
+        self.assertEqual(r['reconciliation']['status'], 'PASS')
+
+    def test_invalid_csv(self):
+        self.b.write_bytes(b'region,period,amount\nN,001\n')
+        r = self.compare(code=2)
+        self.assertEqual(r['status'], 'ERROR')
+
+    def test_size_limit(self):
+        self.b.write_bytes(b'x' * (8*1024*1024+1))
+        self.assertEqual(self.compare(code=2)['status'], 'ERROR')
+
+    def test_invalid_sample(self):
+        self.assertEqual(self.compare('--sample','0',code=2)['status'], 'ERROR')
+
+    def test_missing_file(self):
+        self.b.unlink()
+        self.assertEqual(self.compare(code=2)['status'], 'ERROR')
+
+    def test_originals_unchanged(self):
+        a,b = self.a.read_bytes(),self.b.read_bytes()
+        self.compare()
+        self.assertEqual(self.a.read_bytes(),a)
+        self.assertEqual(self.b.read_bytes(),b)
+        self.assertEqual(set(self.a.parent.iterdir()),{self.a,self.b})
+
+    def test_delegate_exit_code(self):
+        p = cli('dataguard','verify',self.a,'--sha256','0'*64,'--bytes',len(self.a.read_bytes()))
+        self.assertEqual(p.returncode,1,p.stderr+p.stdout)
+        self.assertEqual(json.loads(p.stdout)['status'],'FAIL')
+
+    def test_unknown_tool_refused(self):
+        p=cli('os','--help')
+        self.assertEqual(p.returncode,2)
+
+if __name__ == '__main__':
+    unittest.main()
