@@ -16,9 +16,9 @@ TOOLS = {
     'dataguard': ('dataguard', '0.1.0rc2'),
     'datarecon': ('ectolink_datarecon', '0.1.0rc1'),
     'schemascout': ('ectolink_schemascout', '0.1.0rc1'),
-    'releaselineage': ('ectolink_releaselineage', '0.1.0rc2'),
-    'sqliteguard': ('ectolink_sqliteguard', '0.1.0rc1'),
-    'researchrunner': ('ectolink_researchrunner', '0.1.0rc2'),
+    'releaselineage': ('ectolink_releaselineage', '0.1.0rc3'),
+    'sqliteguard': ('ectolink_sqliteguard', '0.1.0rc2'),
+    'researchrunner': ('ectolink_researchrunner', '0.1.0rc3'),
 }
 
 
@@ -32,7 +32,7 @@ def doctor():
             installed = None
         packages[distribution] = {'expected': expected, 'installed': installed,
                                   'module_available': find_spec(module) is not None}
-    compatible = sys.version_info[:2] == (3, 13)
+    compatible = (3, 11) <= sys.version_info[:2] < (3, 14)
     ready = compatible and all(p['expected'] == p['installed'] and p['module_available'] for p in packages.values())
     return {'status': 'READY' if ready else 'NOT_READY', 'python': list(sys.version_info[:3]),
             'packages': packages, 'scope': 'version metadata and module availability; not functional or authenticity verification'}

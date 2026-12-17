@@ -18,13 +18,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
+        python: ['3.11', '3.12', '3.13']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
+          python-version: ${{ matrix.python }}
       - name: Install pinned dependencies and test
         shell: bash
         run: |
@@ -39,3 +40,59 @@ jobs:
           "$PY" -m pip install --disable-pip-version-check --no-deps .
           "$PY" -m pip check
           "$PY" -I -m unittest discover -s tests -v
+  distributions:
+    if: github.repository == 'kristianalbertyn-svg/ectolink-researchkit' && github.event.repository.private == false && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Validate wheel and source distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install 'setuptools==82.0.1' 'build==1.3.0' 'wheel==0.45.1' 'twine==6.2.0'
+          python -m build --no-isolation
+          python -m twine check --strict dist/*
+          test -f dist/ectolink_researchkit-0.1.0rc2-py3-none-any.whl
+          test -f dist/ectolink_researchkit-0.1.0rc2.tar.gz
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 2
+          python - <<'PY'
+          import email, pathlib, tarfile, tomllib, zipfile
+          from packaging.requirements import Requirement
+          from packaging.specifiers import SpecifierSet
+          project = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]
+          pins = {str(Requirement(x.split(" --hash=")[0])) for x in pathlib.Path("dependencies.txt").read_text().splitlines() if x}
+          assert pins == {str(Requirement(x)) for x in project["dependencies"]}
+          with zipfile.ZipFile("dist/ectolink_researchkit-0.1.0rc2-py3-none-any.whl") as z:
+              names = [n for n in z.namelist() if n.endswith(".dist-info/METADATA")]
+              assert len(names) == 1
+              wheel = email.message_from_bytes(z.read(names[0]))
+          with tarfile.open("dist/ectolink_researchkit-0.1.0rc2.tar.gz") as t:
+              source = email.message_from_bytes(t.extractfile("ectolink_researchkit-0.1.0rc2/PKG-INFO").read())
+          for m in (wheel, source):
+              assert m["Name"] == project["name"]
+              assert m["Version"] == project["version"]
+              assert SpecifierSet(m["Requires-Python"]) == SpecifierSet(">=3.11,<3.14")
+              assert {str(Requirement(x)) for x in m.get_all("Requires-Dist", [])} == pins
+          print("RESEARCHKIT DISTRIBUTION METADATA PASS")
+          PY
+          python -m venv /tmp/oss-accept
+          /tmp/oss-accept/bin/python -m pip install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r dependencies.txt
+          /tmp/oss-accept/bin/python -m pip install --no-index --no-deps dist/*.whl
+          /tmp/oss-accept/bin/python -m pip check
+          /tmp/oss-accept/bin/python -I -m unittest discover -s tests -v
+          test "$(/tmp/oss-accept/bin/python -I -m ectolink_researchkit --version)" = '0.1.0rc2'
+          /tmp/oss-accept/bin/python -I -m ectolink_researchkit doctor
+          sha256sum dist/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1

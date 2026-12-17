@@ -1,30 +1,70 @@
-name: Publish ResearchKit
+name: Validate and optionally publish ResearchKit
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish validated distributions to PyPI (trusted publisher)'
+        required: true
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: researchkit-publication
   cancel-in-progress: false
 jobs:
-  validate:
-    if: github.repository == 'kristianalbertyn-svg/ectolink-researchkit' && github.ref == 'refs/heads/main'
+  build:
+    if: github.repository == 'kristianalbertyn-svg/ectolink-researchkit' && github.ref == 'refs/heads/main' && github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - name: Retrieve exact reviewed distributions
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Validate wheel and source distribution
+        shell: bash
         run: |
           set -euo pipefail
-          mkdir dist
-          test "$(gh api repos/$GITHUB_REPOSITORY/commits/v0.1.0rc1 --jq .sha)" = "2de88e12eb31cc67b67cee084b35606fede0d1c7"
-          gh release download v0.1.0rc1 --repo "$GITHUB_REPOSITORY" --dir dist --pattern 'ectolink_researchkit-0.1.0rc1*'
-          cd dist
-          echo '99fbd333992e1f7752249a75cef63b0baf2c86438748334bdb4b8579f2021107  ectolink_researchkit-0.1.0rc1-py3-none-any.whl' | sha256sum -c
-          echo 'b1d34ab4f13a3fb14613b5bb1ef2b194054ad2eff4f33bf662d4f3ecf4775558  ectolink_researchkit-0.1.0rc1.tar.gz' | sha256sum -c
-          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 2
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install 'setuptools==82.0.1' 'build==1.3.0' 'wheel==0.45.1' 'twine==6.2.0'
+          python -m build --no-isolation
+          python -m twine check --strict dist/*
+          test -f dist/ectolink_researchkit-0.1.0rc2-py3-none-any.whl
+          test -f dist/ectolink_researchkit-0.1.0rc2.tar.gz
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 2
+          python - <<'PY'
+          import email, pathlib, tarfile, tomllib, zipfile
+          from packaging.requirements import Requirement
+          from packaging.specifiers import SpecifierSet
+          project = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]
+          pins = {str(Requirement(x.split(" --hash=")[0])) for x in pathlib.Path("dependencies.txt").read_text().splitlines() if x}
+          assert pins == {str(Requirement(x)) for x in project["dependencies"]}
+          with zipfile.ZipFile("dist/ectolink_researchkit-0.1.0rc2-py3-none-any.whl") as z:
+              names = [n for n in z.namelist() if n.endswith(".dist-info/METADATA")]
+              assert len(names) == 1
+              wheel = email.message_from_bytes(z.read(names[0]))
+          with tarfile.open("dist/ectolink_researchkit-0.1.0rc2.tar.gz") as t:
+              source = email.message_from_bytes(t.extractfile("ectolink_researchkit-0.1.0rc2/PKG-INFO").read())
+          for m in (wheel, source):
+              assert m["Name"] == project["name"]
+              assert m["Version"] == project["version"]
+              assert SpecifierSet(m["Requires-Python"]) == SpecifierSet(">=3.11,<3.14")
+              assert {str(Requirement(x)) for x in m.get_all("Requires-Dist", [])} == pins
+          print("RESEARCHKIT DISTRIBUTION METADATA PASS")
+          PY
+          python -m venv /tmp/oss-accept
+          /tmp/oss-accept/bin/python -m pip install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r dependencies.txt
+          /tmp/oss-accept/bin/python -m pip install --no-index --no-deps dist/*.whl
+          /tmp/oss-accept/bin/python -m pip check
+          /tmp/oss-accept/bin/python -I -m unittest discover -s tests -v
+          test "$(/tmp/oss-accept/bin/python -I -m ectolink_researchkit --version)" = '0.1.0rc2'
+          /tmp/oss-accept/bin/python -I -m ectolink_researchkit doctor
+          sha256sum dist/*
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: distributions
@@ -32,8 +72,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   publish:
-    needs: validate
-    if: github.repository == 'kristianalbertyn-svg/ectolink-researchkit' && github.ref == 'refs/heads/main'
+    needs: build
+    if: inputs.publish && github.repository == 'kristianalbertyn-svg/ectolink-researchkit' && github.ref == 'refs/heads/main' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: pypi
@@ -44,11 +84,4 @@ jobs:
         with:
           name: distributions
           path: dist/
-      - name: Verify publication bytes
-        run: |
-          set -euo pipefail
-          cd dist
-          echo '99fbd333992e1f7752249a75cef63b0baf2c86438748334bdb4b8579f2021107  ectolink_researchkit-0.1.0rc1-py3-none-any.whl' | sha256sum -c
-          echo 'b1d34ab4f13a3fb14613b5bb1ef2b194054ad2eff4f33bf662d4f3ecf4775558  ectolink_researchkit-0.1.0rc1.tar.gz' | sha256sum -c
-          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 2
       - uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b

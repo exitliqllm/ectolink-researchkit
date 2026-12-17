@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 def cli(*args):
@@ -30,7 +31,30 @@ class ResearchKitTests(unittest.TestCase):
         r = json.loads(p.stdout)
         self.assertEqual(r['status'], 'READY')
         self.assertEqual(len(r['packages']), 6)
-        self.assertEqual(r['packages']['ectolink-researchrunner']['installed'], '0.1.0rc2')
+        expected = {'dataguard': '0.1.0rc2', 'datarecon': '0.1.0rc1',
+                    'schemascout': '0.1.0rc1', 'releaselineage': '0.1.0rc3',
+                    'sqliteguard': '0.1.0rc2', 'researchrunner': '0.1.0rc3'}
+        for name, installed in expected.items():
+            with self.subTest(name=name):
+                pkg = r['packages']['ectolink-' + name]
+                self.assertEqual(pkg['installed'], installed)
+                self.assertEqual(pkg['expected'], installed)
+                self.assertTrue(pkg['module_available'])
+
+    def test_doctor_runtime_gate(self):
+        from ectolink_researchkit import __main__ as module
+        for minor in (10, 11, 12, 13, 14):
+            with self.subTest(minor=minor):
+                with patch.object(module.sys, 'version_info', (3, minor, 0)):
+                    self.assertEqual(module.doctor()['status'],
+                                     'READY' if minor in (11, 12, 13) else 'NOT_READY')
+
+    def test_doctor_mismatched_pin(self):
+        from ectolink_researchkit import __main__ as module
+        original = module.version
+        with patch.object(module, 'version', side_effect=lambda name:
+                          '0.0.0' if name == 'ectolink-sqliteguard' else original(name)):
+            self.assertEqual(module.doctor()['status'], 'NOT_READY')
 
     def test_six_routes(self):
         for name in ('dataguard','datarecon','schemascout','releaselineage','sqliteguard','researchrunner'):

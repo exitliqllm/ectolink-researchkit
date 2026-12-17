@@ -1,12 +1,12 @@
 # EctoLink ResearchKit
 
-**0.1.0rc1 review candidate. Not yet published.** Python 3.13 only.
+**0.1.0rc2 review candidate.** Targets Python 3.11–3.13; final release acceptance is pending.
 
 A single installation for six independently maintained EctoLink tools, with one command namespace, an installed-version diagnostic and a combined bounded CSV comparison. No duplicated implementations of the six tools; six exact EctoLink dependencies and no additional runtime dependencies.
 
 ## Install and start
 
-For a reviewed source checkout, use a fresh Python 3.13 virtual environment and `python -m pip install .`. The installer resolves the six exact package pins from PyPI. For an offline review, install all seven reviewed wheels from a local wheel directory. Do not use the proposed package name from PyPI until its publisher and release are confirmed.
+For a reviewed source checkout, use a fresh Python 3.11–3.13 virtual environment. Install the six published dependencies with `python -m pip install --require-hashes --only-binary=:all: -r dependencies.txt`, then install the checkout with `python -m pip install --no-deps .`. After this release is published, the exact version can also be installed from PyPI. For offline review, install all seven hash-verified wheels from a local directory.
 
 ```sh
 researchkit doctor
@@ -37,4 +37,4 @@ Comparison reads both originals sequentially using DataGuard's pinned bounded re
 
 ## Development
 
-After installing the reviewed source and dependencies in a fresh environment, run `python -I -m unittest discover -s tests -v`. Tests use synthetic local fixtures. The first candidate is tested against exact publication wheels; independent user acceptance and hosted cross-platform tests remain pending. Apache-2.0; see LICENSE and NOTICE.
+After installing the reviewed source and dependencies in a fresh environment, run `python -I -m unittest discover -s tests -v`. Tests use synthetic local fixtures. The release candidate uses exact published dependency wheel hashes. Hosted cross-platform candidate acceptance and independent user acceptance are separate gates. Python compatibility does not establish immunity to SQLite engine defects: use a patched SQLite runtime for concurrent WAL activity, as described in the dependency documentation. Apache-2.0; see LICENSE and NOTICE.
