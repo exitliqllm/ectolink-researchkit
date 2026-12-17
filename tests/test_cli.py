@@ -56,6 +56,55 @@ class ResearchKitTests(unittest.TestCase):
                           '0.0.0' if name == 'ectolink-sqliteguard' else original(name)):
             self.assertEqual(module.doctor()['status'], 'NOT_READY')
 
+    def test_doctor_missing_distribution(self):
+        from ectolink_researchkit import __main__ as module
+        original = module.version
+
+        def version(name):
+            if name == 'ectolink-sqliteguard':
+                raise module.PackageNotFoundError(name)
+            return original(name)
+
+        with patch.object(module, 'version', side_effect=version):
+            report = module.doctor()
+        package = report['packages']['ectolink-sqliteguard']
+        self.assertIsNone(package['installed'])
+        self.assertIs(package['module_available'], True)
+        self.assertEqual(report['status'], 'NOT_READY')
+
+    def test_doctor_missing_module(self):
+        from ectolink_researchkit import __main__ as module
+        original = module.find_spec
+
+        def find_spec(name):
+            return None if name == 'ectolink_sqliteguard' else original(name)
+
+        with patch.object(module, 'find_spec', side_effect=find_spec):
+            report = module.doctor()
+        package = report['packages']['ectolink-sqliteguard']
+        self.assertEqual(package['installed'], package['expected'])
+        self.assertIs(package['module_available'], False)
+        self.assertEqual(report['status'], 'NOT_READY')
+
+    def test_not_ready_blocks_dispatch(self):
+        from ectolink_researchkit import __main__ as module
+        commands = [
+            ['dataguard', '--help'],
+            ['compare', str(self.a), str(self.b), '--key', 'region', '--metric', 'amount'],
+        ]
+        for args in commands:
+            with (
+                self.subTest(command=args[0]),
+                patch.object(module, 'doctor', return_value={'status': 'NOT_READY'}) as doctor,
+                patch.object(module.subprocess, 'run') as run,
+                patch.object(module, 'compare') as compare,
+                patch.object(module, 'output'),
+            ):
+                self.assertEqual(module.main(args), 2)
+                doctor.assert_called_once_with()
+                run.assert_not_called()
+                compare.assert_not_called()
+
     def test_six_routes(self):
         for name in ('dataguard','datarecon','schemascout','releaselineage','sqliteguard','researchrunner'):
             with self.subTest(name=name):
